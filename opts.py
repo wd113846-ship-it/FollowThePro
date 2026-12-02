@@ -1,5 +1,5 @@
 import argparse
-parser = argparse.ArgumentParser(description="PyTorch implementation of Rank-aware Attention Network for Cross-view Referenced Skill Assessment")
+parser = argparse.ArgumentParser(description="PyTorch implementation of Follow the Pro (FtP) for Reference-Guided Skill Assessment")
 
 # ============================= Model Configs ================================
 

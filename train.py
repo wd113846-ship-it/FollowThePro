@@ -7,7 +7,7 @@ import functools
 import torch.nn as nn
 
 from dataset import SkillDataSet
-from model import SAET
+from ftp import FtP
 from opts import parser
 from losses import RankingAttentionLoss
 from torch.nn.utils import parameters_to_vector, vector_to_parameters
@@ -39,7 +39,7 @@ def main():
         models = {'att': None}
 
     for k in models.keys():
-        models[k] = SAET(args.num_samples,
+        models[k] = FtP(args.num_samples,
                  args.attention,
                  args.num_filters,
                  args.input_size,
@@ -84,7 +84,7 @@ def main():
 
 
     if args.disparity_loss or args.rank_aware_loss:
-        model_uniform = SAET(args.num_samples, attention=False, num_filters=1, input_size=args.input_size).cuda()
+        model_uniform = FtP(args.num_samples, attention=False, num_filters=1, input_size=args.input_size).cuda()
         model_uniform.forward = time_model_forward(model_uniform)
         count_parameters(model_uniform, name='model_uniform')
 

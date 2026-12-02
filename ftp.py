@@ -3,9 +3,9 @@ from torch import nn
 import math
 import functools
 
-from async_step_miner import StepMiner
-from async_temporal_align import AsyncTemporalAlign
-from losses_async import AsyncAlignmentLoss
+from ssc_stage_discovery import StageDiscovery
+from ssc_correspondence import SoftStageCorrespondence
+from ssc_loss import StageCorrespondenceLoss
 
 class PositionalEncoding(nn.Module):
     def __init__(self, d_model, max_len=5000):
@@ -46,7 +46,7 @@ class SelfAttnExtractWrapper(nn.Module):
             return getattr(self.mha, name)
 
 
-class SAET(nn.Module):
+class FtP(nn.Module):
     def __init__(self,
              num_features,
              attention,
@@ -62,7 +62,7 @@ class SAET(nn.Module):
              gaze_dim=2,
              gaze_hidden=128):
         global args
-        super(SAET, self).__init__()
+        super(FtP, self).__init__()
         self.num_features = num_features
         self.attention = attention
         self.num_filters = num_filters
@@ -70,9 +70,9 @@ class SAET(nn.Module):
         self.fc_output = fc_output
         self.nhead = nhead
         self.use_exo = use_exo
-        self.step_miner   = StepMiner(input_size, num_steps=5)
-        self.async_align  = AsyncTemporalAlign()
-        self.async_loss   = AsyncAlignmentLoss()
+        self.stage_discovery   = StageDiscovery(input_size, num_stages=5)
+        self.ssc  = SoftStageCorrespondence()
+        self.ssc_loss   = StageCorrespondenceLoss()
 
         self.pos_encoder = PositionalEncoding(input_size)
         encoder_layer = nn.TransformerEncoderLayer(
@@ -153,14 +153,14 @@ class SAET(nn.Module):
             aligned, _ = self.soft_align(ego_feat, exo_feat)
             ego_feat = ego_feat + aligned
 
-        ego_step, ego_assign = self.step_miner(ego_feat)
+        ego_stage, ego_stage_posterior = self.stage_discovery(ego_feat)
         if self.use_exo and exo_feat is not None:
-            exo_step, _ = self.step_miner(exo_feat)
-            align_mat   = self.async_align(ego_step, exo_step)
+            exo_stage, _ = self.stage_discovery(exo_feat)
+            align_mat   = self.ssc(ego_stage, exo_stage)
             if compute_loss:
-                target_async = torch.ones(B, device=ego_feat.device)
-                loss_async   = self.async_loss(ego_step, exo_step, align_mat, target_async)
-                loss_align   = loss_align + loss_async if loss_align is not None else loss_async
+                target_ssc = torch.ones(B, device=ego_feat.device)
+                loss_ssc   = self.ssc_loss(ego_stage, exo_stage, align_mat, target_ssc)
+                loss_align   = loss_align + loss_ssc if loss_align is not None else loss_ssc
 
         src = self.pos_encoder(ego_feat)
         encoded = self.transformer(src)
@@ -194,12 +194,12 @@ class SAET(nn.Module):
         all_outputs = torch.stack(outputs, dim=1)
         tmp_outputs = encoded[:, 0, :]
 
-        loss_sivi = None
+        loss_agvi = None
         if compute_loss and self.use_exo and exo_feat is not None:
-            from sivi_loss import sivi_contrast_loss
-            loss_sivi = sivi_contrast_loss(ego_step, ego_feat, ego_assign,
+            from agvi_loss import agvi_contrast_loss
+            loss_agvi = agvi_contrast_loss(ego_stage, ego_feat, ego_stage_posterior,
                                            tau=0.2, top_p=0.7, temp=0.1)
-            loss_align = (loss_align or 0) + loss_sivi
+            loss_align = (loss_align or 0) + loss_agvi
 
         if compute_loss and self.use_exo and exo_feat is not None:
             with torch.no_grad():
